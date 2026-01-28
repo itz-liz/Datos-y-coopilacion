@@ -1,0 +1,25 @@
+# Dependencias Python para el proyecto Datos y Cooperación
+# Script de subida de datos y API REST
+
+# Procesamiento de datos
+pandas>=2.0.0
+numpy>=1.24.0
+
+# Base de datos
+sqlite3; python_version < '3.0'  # Incluido en Python estándar
+
+# Lectura de diferentes formatos
+openpyxl>=3.1.0        # Para archivos Excel (.xlsx)
+xlrd>=2.0.0            # Para archivos Excel antiguos (.xls)
+pyarrow>=12.0.0        # Para archivos Parquet
+lxml>=4.9.0            # Para archivos XML
+fastparquet>=2023.4.0  # Alternativa para Parquet
+
+# Servidor web y API
+Flask>=3.0.0
+Flask-CORS>=4.0.0
+Werkzeug>=3.0.0
+
+# Utilidades
+python-dateutil>=2.8.0
+pytz>=2023.3

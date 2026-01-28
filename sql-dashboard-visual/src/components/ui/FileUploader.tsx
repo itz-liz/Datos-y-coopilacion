@@ -1,13 +1,16 @@
 import React, { useState, useCallback } from 'react';
-import { Upload, FileText, Table, CheckCircle, AlertCircle, X } from 'lucide-react';
+import { Upload, FileText, Table, CheckCircle, AlertCircle, X, Loader2 } from 'lucide-react';
+import { apiClient } from '@/lib/api';
 
 interface UploadedFile {
   name: string;
-  type: 'csv' | 'sql';
+  type: 'csv' | 'sql' | 'excel' | 'json' | 'xml' | 'parquet' | 'text';
   content: string;
   columns: string[];
   rows: any[];
   size: number;
+  datasetId?: number;
+  tableName?: string;
 }
 
 interface FileUploaderProps {
@@ -21,81 +24,92 @@ export const FileUploader: React.FC<FileUploaderProps> = ({ onFileUpload, tableI
   const [error, setError] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
 
-  const parseCSV = (content: string): { columns: string[]; rows: any[] } => {
-    const lines = content.trim().split('\n');
-    if (lines.length === 0) return { columns: [], rows: [] };
-    
-    const columns = lines[0].split(',').map(col => col.trim().replace(/"/g, ''));
-    const rows = lines.slice(1, 11).map(line => {
-      const values = line.split(',').map(val => val.trim().replace(/"/g, ''));
-      const row: any = {};
-      columns.forEach((col, i) => {
-        row[col] = values[i] || '';
-      });
-      return row;
-    });
-    
-    return { columns, rows };
-  };
-
-  const parseSQL = (content: string): { columns: string[]; rows: any[] } => {
-    const createMatch = content.match(/CREATE\s+TABLE\s+\w+\s*\(([\s\S]*?)\)/i);
-    if (createMatch) {
-      const columnsStr = createMatch[1];
-      const columnDefs = columnsStr.split(',').map(def => {
-        const match = def.trim().match(/^(\w+)/);
-        return match ? match[1] : '';
-      }).filter(col => col && !col.match(/^(PRIMARY|FOREIGN|UNIQUE|CHECK|CONSTRAINT)/i));
-      
-      return { columns: columnDefs, rows: [] };
-    }
-    
-    const insertMatch = content.match(/INSERT\s+INTO\s+\w+\s*\(([^)]+)\)/i);
-    if (insertMatch) {
-      const columns = insertMatch[1].split(',').map(col => col.trim());
-      return { columns, rows: [] };
-    }
-    
-    return { columns: [], rows: [] };
-  };
-
   const handleFile = useCallback(async (file: File) => {
     setError(null);
     setIsProcessing(true);
     
-    const extension = file.name.split('.').pop()?.toLowerCase();
-    if (extension !== 'csv' && extension !== 'sql') {
-      setError('Solo se permiten archivos CSV o SQL');
-      setIsProcessing(false);
-      return;
-    }
-    
     try {
-      const content = await file.text();
-      const fileType = extension as 'csv' | 'sql';
-      const parsed = fileType === 'csv' ? parseCSV(content) : parseSQL(content);
+      console.log(`[Tabla ${tableIndex}] Subiendo archivo:`, file.name, file.size, 'bytes');
       
-      if (parsed.columns.length === 0) {
-        setError('No se pudieron detectar columnas en el archivo');
-        setIsProcessing(false);
-        return;
+      // Crear FormData
+      const formData = new FormData();
+      formData.append('file', file);
+      
+      // Usar ruta relativa para evitar problemas de CORS
+      const apiUrl = '/api';
+      console.log(`[Tabla ${tableIndex}] URL API:`, apiUrl);
+      
+      const uploadResponse = await fetch(`${apiUrl}/upload`, {
+        method: 'POST',
+        body: formData,
+      });
+
+      console.log(`[Tabla ${tableIndex}] Respuesta upload:`, uploadResponse.status, uploadResponse.statusText);
+      
+      const contentType = uploadResponse.headers.get('content-type');
+      let uploadResult;
+      
+      if (contentType?.includes('application/json')) {
+        uploadResult = await uploadResponse.json();
+      } else {
+        const text = await uploadResponse.text();
+        throw new Error(`Respuesta inválida del servidor: ${text.substring(0, 100)}`);
       }
       
+      if (!uploadResponse.ok) {
+        throw new Error(uploadResult.error || `Error ${uploadResponse.status}: ${uploadResponse.statusText}`);
+      }
+      
+      console.log(`[Tabla ${tableIndex}] Resultado upload:`, uploadResult);
+      
+      if (!uploadResult.success) {
+        throw new Error(uploadResult.error || 'Error desconocido al subir archivo');
+      }
+      
+      const datasetId = uploadResult.data.dataset_id;
+      console.log(`[Tabla ${tableIndex}] Dataset ID:`, datasetId);
+      
+      // Obtener detalles del dataset
+      const detailsResponse = await fetch(`${apiUrl}/datasets/${datasetId}`);
+      
+      if (!detailsResponse.ok) {
+        throw new Error('Error al obtener detalles del dataset');
+      }
+      
+      const detailsResult = await detailsResponse.json();
+      console.log(`[Tabla ${tableIndex}] Detalles dataset:`, detailsResult);
+      
+      if (!detailsResult.success) {
+        throw new Error(detailsResult.error || 'Error al obtener detalles');
+      }
+      
+      const dataset = detailsResult.dataset;
+      
+      // Crear objeto UploadedFile
       const uploadedFile: UploadedFile = {
-        name: file.name,
-        type: fileType,
-        content,
-        columns: parsed.columns,
-        rows: parsed.rows,
-        size: file.size
+        name: dataset.original_filename,
+        type: dataset.file_type as any,
+        content: '',
+        columns: dataset.columns?.map((c: any) => c.name) || [],
+        rows: dataset.sample_data || [],
+        size: file.size,
+        datasetId: dataset.id,
+        tableName: dataset.table_name
       };
       
+      console.log(`[Tabla ${tableIndex}] Archivo procesado exitosamente:`, {
+        columnas: uploadedFile.columns.length,
+        filas: uploadedFile.rows.length,
+        tabla: uploadedFile.tableName
+      });
+      
       onFileUpload(uploadedFile, tableIndex);
-    } catch (err) {
-      setError('Error al procesar el archivo');
+      setIsProcessing(false);
+    } catch (err: any) {
+      console.error(`[Tabla ${tableIndex}] Error:`, err);
+      setError(err.message || 'Error al procesar el archivo');
+      setIsProcessing(false);
     }
-    
-    setIsProcessing(false);
   }, [onFileUpload, tableIndex]);
 
   const handleDrop = useCallback((e: React.DragEvent) => {
@@ -171,25 +185,40 @@ export const FileUploader: React.FC<FileUploaderProps> = ({ onFileUpload, tableI
           ) : (
             <>
               <div className={`w-16 h-16 rounded-full flex items-center justify-center transition-colors ${
-                isDragging ? 'bg-blue-100' : 'bg-slate-100'
+                isProcessing ? 'bg-blue-100' : isDragging ? 'bg-blue-100' : 'bg-slate-100'
               }`}>
-                <Upload className={`w-8 h-8 ${isDragging ? 'text-blue-600' : 'text-slate-400'}`} />
+                {isProcessing ? (
+                  <Loader2 className="w-8 h-8 text-blue-600 animate-spin" />
+                ) : (
+                  <Upload className={`w-8 h-8 ${isDragging ? 'text-blue-600' : 'text-slate-400'}`} />
+                )}
               </div>
               <div className="text-center">
                 <p className="font-medium text-slate-700">
-                  Arrastra tu archivo aquí
+                  {isProcessing ? 'Subiendo archivo...' : 'Arrastra tu archivo aquí'}
                 </p>
                 <p className="text-sm text-slate-500 mt-1">
-                  o haz clic para seleccionar
+                  {isProcessing ? 'Procesando y detectando estructura' : 'o haz clic para seleccionar'}
                 </p>
-                <div className="flex items-center justify-center gap-3 mt-3">
-                  <span className="flex items-center gap-1 text-xs text-slate-400">
-                    <FileText className="w-4 h-4" /> CSV
-                  </span>
-                  <span className="flex items-center gap-1 text-xs text-slate-400">
-                    <Table className="w-4 h-4" /> SQL
-                  </span>
-                </div>
+                {!isProcessing && (
+                  <div className="flex items-center justify-center gap-3 mt-3 flex-wrap">
+                    <span className="flex items-center gap-1 text-xs text-slate-400">
+                      <FileText className="w-4 h-4" /> CSV
+                    </span>
+                    <span className="flex items-center gap-1 text-xs text-slate-400">
+                      <Table className="w-4 h-4" /> Excel
+                    </span>
+                    <span className="flex items-center gap-1 text-xs text-slate-400">
+                      <FileText className="w-4 h-4" /> JSON
+                    </span>
+                    <span className="flex items-center gap-1 text-xs text-slate-400">
+                      <FileText className="w-4 h-4" /> XML
+                    </span>
+                    <span className="flex items-center gap-1 text-xs text-slate-400">
+                      <FileText className="w-4 h-4" /> Parquet
+                    </span>
+                  </div>
+                )}
               </div>
             </>
           )}

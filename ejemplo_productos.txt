@@ -1,0 +1,8 @@
+producto|precio|categoria
+Laptop|1200|Electrónica
+Mouse|25|Electrónica
+Teclado|75|Electrónica
+Monitor|350|Electrónica
+Silla|200|Muebles
+Escritorio|450|Muebles
+Lampara|40|Muebles

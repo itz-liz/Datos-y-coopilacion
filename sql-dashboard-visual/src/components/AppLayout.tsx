@@ -9,6 +9,7 @@ import { supabase } from '@/lib/supabase';
 import FileUploader from './ui/FileUploader';
 import TablePreview from './ui/TablePreview';
 import RelationshipFinder from './ui/RelationshipFinder';
+import RelationshipsViewer from './ui/RelationshipsViewer';
 import CodeGenerator from './ui/CodeGenerator';
 import PermissionManager from './ui/PermissionManager';
 import QueryBuilder from './ui/QueryBuilder';
